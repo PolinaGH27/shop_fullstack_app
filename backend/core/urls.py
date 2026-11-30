@@ -14,14 +14,18 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+# Імпортуємо вбудований об'єкт admin для маршруту панелі адміністратора Django
 from django.contrib import admin
-from django.urls import path
-from django.http import JsonResponse
+from django.urls import include, path
 
-def api_home(request):
-    return JsonResponse({"message": "Привіт із Django бекенду!", "status": "success"})
-
+# Головний список URL-шляхів усього бекенду
 urlpatterns = [
-    path('admin/', admin.site.urls),
-    path('api/hello/', api_home),  # Наш новий тестовий ендпоінт
+    # Усі запити на http://localhost:8000/admin/ йдуть в адмінку Django
+    path("admin/", admin.site.urls),
+    # Усі запити, що починаються з http://localhost:8000/api/, передаються далі у файл apps/products/urls.py.
+    # Наприклад, /api/products/ потрапить у ProductViewSet, а /api/categories/ — у CategoryViewSet.
+    path("api/", include("apps.products.urls")),
+    # Усі маршрути кошика підключаються під префіксом /api/cart/
+    # (наприклад, /api/cart/, /api/cart/items/, /api/cart/items/<int:item_id>/)
+    path("api/cart/", include("apps.cart.urls")),
 ]
