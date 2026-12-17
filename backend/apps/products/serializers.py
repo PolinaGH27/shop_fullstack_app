@@ -5,8 +5,44 @@
 from rest_framework import serializers
 
 # Імпортуємо наші моделі Category та Product з поточного додатка products
-from .models import Category, Product
+from .models import Category, Product, Comment
 
+# Серіалізатор для моделі Comment (коментарі та оцінки до товарів)
+class CommentSerializer(serializers.ModelSerializer):
+  # Створюємо додаткове поле author_username, яке бере значення username зі зв'язаного об'єкта author
+  # (через ForeignKey на модель User). read_only=True означає, що клієнт не передає це поле у запиті,
+  # а сервер автоматично підставляє його у відповіді, щоб фронтенду не довелося робити ще один запит.
+  author_username = serializers.CharField(
+      source="author.username", read_only=True
+  )
+
+  # Внутрішній клас Meta задає модель та перелік полів, з якими працює серіалізатор
+  class Meta:
+    model = Comment
+    # Поля коментаря у JSON. Переконайтеся, що назва текстового поля (тут "text") та оцінки ("rating")
+    # збігається з полями у вашій моделі Comment у backend/apps/products/models.py.
+    fields = [
+        "id",
+        "product",
+        "author",
+        "author_username",
+        "rating",
+        "text",
+        "created_at",
+    ]
+    # Ці поля визначаються на сервері (або генеруються БД автоматично), тому клієнт не може
+    # змінити або підмінити їх у тілі POST-запиту: product береться з URL, author — з request.user.
+    read_only_fields = ["id", "product", "author", "author_username", "created_at"]
+
+  # Метод валідації поля rating: DRF викликає validate_<field_name> під час is_valid().
+  # value — це значення поля rating, яке надіслав клієнт.
+  def validate_rating(self, value):
+    # Якщо оцінка передана (не None) і виходить за межі шкали від 1 до 5 — відхиляємо запит
+    if value is not None and (value < 1 or value > 5):
+      # ValidationError зупиняє обробку та повертає клієнту HTTP 400 Bad Request із поясненням
+      raise serializers.ValidationError("Оцінка має бути в межах від 1 до 5.")
+    # Повертаємо перевірене значення, щоб DRF записав його у validated_data
+    return value
 
 # ModelSerializer автоматично генерує поля та базову валідацію на основі вказаної моделі Django
 class CategorySerializer(serializers.ModelSerializer):

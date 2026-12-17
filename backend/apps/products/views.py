@@ -1,11 +1,17 @@
 from django.shortcuts import render
 
 # Create your views here.
+# get_object_or_404 шукає запис у базі даних за вказаними умовами і, якщо запису немає,
+# автоматично викидає Http404, що у DRF перетворюється на відповідь 404 Not Found.
+from django.shortcuts import get_object_or_404
 # Імпортуємо permissions (класи контролю доступу) та viewsets (готові набори обробників CRUD-операцій) з DRF
-from rest_framework import permissions, viewsets
+from rest_framework import permissions, viewsets, status, views
 
 from .models import Category, Product
 from .serializers import CategorySerializer, ProductSerializer
+from rest_framework.response import Response
+from .models import Category, Comment, Product
+from .serializers import CategorySerializer, CommentSerializer, ProductSerializer
 
 
 # Створюємо власний клас дозволу (Permission), наслідуючи permissions.BasePermission.
@@ -88,3 +94,86 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         # Повертаємо сформований QuerySet (він «лінивий» і виконається в MySQL лише коли знадобляться дані)
         return queryset
+
+# В'юха для отримання списку коментарів конкретного товару (GET) та додавання нового (POST):
+# маршрут виглядатиме як /api/products/<product_id>/comments/
+class ProductCommentListCreateView(views.APIView):
+  """GET: список коментарів до товару; POST: створення нового коментаря від авторизованого юзера."""
+
+  # get_permissions() дозволяє задати різні права залежно від HTTP-методу поточного запиту:
+  # переглядати коментарі (GET) можуть усі (AllowAny), а залишати коментарі (POST) — лише авторизовані (IsAuthenticated).
+  def get_permissions(self):
+    if self.request.method == "POST":
+      return [permissions.IsAuthenticated()]
+    return [permissions.AllowAny()]
+
+  # Обробник GET-запиту: приймає request та product_id (захоплене число з URL)
+  def get(self, request, product_id):
+    # Перевіряємо, чи існує товар із таким id; якщо ні — одразу повернемо 404 Not Found
+    product = get_object_or_404(Product, id=product_id)
+
+    # Фільтруємо коментарі саме для цього товару (product=product),
+    # select_related("author") підтягує дані автора одним SQL JOIN без N+1 запитів,
+    # а order_by("-created_at") виводить найсвіжіші коментарі спочатку (приберіть "-", якщо потрібні від старих до нових).
+    comments = (
+        Comment.objects.filter(product=product)
+        .select_related("author")
+        .order_by("-created_at")
+    )
+
+    # Перетворюємо QuerySet з кількох коментарів у список JSON-об'єктів (обов'язково вказуємо many=True)
+    serializer = CommentSerializer(comments, many=True)
+    # Повертаємо дані з HTTP-статусом 200 OK
+    return Response(serializer.data, status=status.HTTP_200_OK)
+
+  # Обробник POST-запиту: створює новий коментар до товару product_id від поточного користувача request.user
+  def post(self, request, product_id):
+    # Знаходимо цільовий товар; якщо його не існує — повертаємо 404
+    product = get_object_or_404(Product, id=product_id)
+
+    # Передаємо вхідні дані (наприклад, {"text": "Чудовий товар", "rating": 5}) у серіалізатор
+    serializer = CommentSerializer(data=request.data)
+    # Перевіряємо валідність даних; при помилці raise_exception=True автоматично поверне 400 Bad Request
+    serializer.is_valid(raise_exception=True)
+
+    # Зберігаємо новий об'єкт Comment у БД, явно передаючи product (з URL) та author (авторизованого користувача).
+    # Саме тому ці поля були у read_only_fields — ми підставляємо їх тут безпечно на сервері.
+    serializer.save(product=product, author=request.user)
+
+    # Повертаємо створений коментар (вже з id, author_username та created_at) зі статусом 201 Created
+    return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+# В'юха для роботи з конкретним коментарем товару:
+# маршрут виглядатиме як /api/products/<product_id>/comments/<comment_id>/
+class ProductCommentDetailView(views.APIView):
+  """DELETE: видалення коментаря автором або адміністратором."""
+
+  # Тільки автентифікований користувач може звертатися до видалення коментаря
+  permission_classes = [permissions.IsAuthenticated]
+
+  # Обробник DELETE-запиту: приймає request, product_id та comment_id з URL
+  def delete(self, request, product_id, comment_id):
+    # Шукаємо коментар з id=comment_id, який належить саме товару product_id
+    # (це не дасть видалити коментар від іншого товару, навіть якщо вказати чужий product_id в URL)
+    comment = get_object_or_404(
+        Comment, id=comment_id, product_id=product_id
+    )
+
+    # Дістаємо поточного користувача з запиту
+    user = request.user
+    # Перевіряємо, чи має користувач права адміністратора (кастомна властивість is_shop_admin або стандартний is_staff)
+    is_admin = bool(getattr(user, "is_shop_admin", False) or user.is_staff)
+
+    # Якщо користувач НЕ є автором цього коментаря і НЕ є адміністратором — забороняємо видалення
+    if comment.author != user and not is_admin:
+      # Повертаємо 403 Forbidden (автентифікований, але недостатньо прав над цим ресурсом)
+      return Response(
+          {"detail": "Ви можете видаляти лише власні коментарі."},
+          status=status.HTTP_403_FORBIDDEN,
+      )
+
+    # Видаляємо запис коментаря з таблиці products_comment у MySQL
+    comment.delete()
+    # При успішному видаленні за стандартом REST повертаємо порожню відповідь зі статусом 204 No Content
+    return Response(status=status.HTTP_204_NO_CONTENT)

@@ -3,3 +3,5 @@ djangorestframework
 django-cors-headers
 python-dotenv
 mysqlclient
+djangorestframework-simplejwt
+django-cors-headers

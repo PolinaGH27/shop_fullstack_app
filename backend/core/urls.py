@@ -17,15 +17,25 @@ Including another URLconf
 # Імпортуємо вбудований об'єкт admin для маршруту панелі адміністратора Django
 from django.contrib import admin
 from django.urls import include, path
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+)
 
 # Головний список URL-шляхів усього бекенду
 urlpatterns = [
-    # Усі запити на http://localhost:8000/admin/ йдуть в адмінку Django
+# Усі запити на http://localhost:8000/admin/ йдуть в адмінку Django
     path("admin/", admin.site.urls),
-    # Усі запити, що починаються з http://localhost:8000/api/, передаються далі у файл apps/products/urls.py.
-    # Наприклад, /api/products/ потрапить у ProductViewSet, а /api/categories/ — у CategoryViewSet.
+# Усі запити, що починаються з http://localhost:8000/api/, передаються далі у файл apps/products/urls.py.
+# Наприклад, /api/products/ потрапить у ProductViewSet, а /api/categories/ — у CategoryViewSet.
     path("api/", include("apps.products.urls")),
-    # Усі маршрути кошика підключаються під префіксом /api/cart/
-    # (наприклад, /api/cart/, /api/cart/items/, /api/cart/items/<int:item_id>/)
+# Усі маршрути кошика підключаються під префіксом /api/cart/
+# (наприклад, /api/cart/, /api/cart/items/, /api/cart/items/<int:item_id>/)
     path("api/cart/", include("apps.cart.urls")),
+# Кастомні маршрути користувачів (реєстрація та профіль) за адресою /api/auth/register/ та /api/auth/me/
+    path("api/auth/", include("apps.users.urls")),
+# Ендпоїнти JWT-автентифікації для отримання та оновлення токенів
+    path("api/auth/login/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("api/auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+
 ]
